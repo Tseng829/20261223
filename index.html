@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>彈跳星星（手繪水彩版）</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Phaser 3 -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+  <!-- PixiJS v7 -->
+  <script src="https://cdn.jsdelivr.net/npm/pixi.js@7.4.2/dist/pixi.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+TC:wght@500;700&display=swap" rel="stylesheet" />
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Fredoka', 'Noto Sans TC', sans-serif;
+      background: #e9f3f8;
+    }
+    #game-wrapper {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+    #phaser-layer, #pixi-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    #pixi-layer {
+      pointer-events: none;
+      z-index: 10;
+    }
+    /* 水彩紙張紋理疊層 */
+    #paper-grain {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 15;
+      opacity: 0.22;
+      mix-blend-mode: multiply;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+    }
+    .glass-pill {
+      background: rgba(255, 252, 245, 0.78);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 2px solid rgba(255, 255, 255, 0.9);
+      box-shadow: 0 6px 18px rgba(72, 95, 118, 0.14);
+    }
+    .touch-btn {
+      background: rgba(255, 252, 245, 0.76);
+      backdrop-filter: blur(6px);
+      border: 2px solid rgba(255, 255, 255, 0.92);
+      box-shadow: 0 5px 14px rgba(58, 76, 98, 0.18);
+      color: #4d5d73;
+      transition: transform 0.08s ease, background 0.12s ease;
+    }
+    .touch-btn:active, .touch-btn.active {
+      transform: scale(0.92);
+      background: rgba(255, 236, 179, 0.92);
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #ffd466 0%, #ffb74d 100%);
+      border: 3px solid #fff8e7;
+      box-shadow: 0 8px 20px rgba(240, 152, 46, 0.35), inset 0 2px 0 rgba(255,255,255,0.6);
+      transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.14s ease;
+    }
+    .btn-primary:hover {
+      transform: translateY(-2px) scale(1.03);
+      box-shadow: 0 12px 24px rgba(240, 152, 46, 0.42);
+    }
+    .btn-primary:active {
+      transform: translateY(1px) scale(0.98);
+    }
+  </style>
+</head>
+<body>
+  <div id="game-wrapper">
+    <!-- Phaser 主遊戲畫布層 -->
+    <div id="phaser-layer"></div>
+    <!-- PixiJS 透明特效畫布層 -->
+    <div id="pixi-layer"></div>
+    <!-- 手繪水彩紙張紋理 -->
+    <div id="paper-grain"></div>
+
+    <!-- HUD 介面 -->
+    <div id="hud" class="absolute top-3 left-3 right-3 z-20 flex items-start justify-between pointer-events-none">
+      <div class="flex flex-col gap-1.5">
+        <div class="glass-pill rounded-2xl px-4 py-1.5 flex items-baseline gap-2">
+          <span class="text-xs font-bold tracking-wide text-slate-500">高度</span>
+          <span id="hud-height" class="text-2xl font-bold text-amber-600 leading-none">0m</span>
+        </div>
+        <div class="glass-pill rounded-full px-3 py-1 flex items-center gap-2 text-xs font-bold text-slate-600">
+          <span id="hud-zone">童年草地</span>
+          <span class="text-slate-300">|</span>
+          <span>星星 <span id="hud-stars" class="text-amber-500">0</span></span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 pointer-events-auto">
+        <div class="glass-pill rounded-2xl px-3.5 py-1.5 text-right">
+          <div class="text-[10px] font-bold text-slate-400 leading-none">最高紀錄</div>
+          <div id="hud-best" class="text-base font-bold text-slate-700 leading-tight">0m</div>
+        </div>
+        <button id="btn-mute" title="切換音效" class="glass-pill w-10 h-10 rounded-full flex items-center justify-center text-lg text-slate-600 hover:bg-white/90 transition">
+          🔊
+        </button>
+      </div>
+    </div>
+
+    <!-- 虛擬方向鍵（行動裝置或滑鼠輔助） -->
+    <div id="touch-controls" class="absolute bottom-4 left-4 right-4 z-20 flex items-end justify-between pointer-events-none opacity-85">
+      <div class="flex gap-2.5 pointer-events-auto">
+        <button id="btn-left" class="touch-btn w-14 h-14 rounded-2xl flex items-center justify-center text-2xl font-bold">←</button>
+        <button id="btn-right" class="touch-btn w-14 h-14 rounded-2xl flex items-center justify-center text-2xl font-bold">→</button>
+      </div>
+      <div class="flex gap-2.5 pointer-events-auto">
+        <button id="btn-down" class="touch-btn w-14 h-14 rounded-2xl flex items-center justify-center text-2xl font-bold">↓</button>
+        <button id="btn-up" class="touch-btn w-16 h-16 rounded-2xl flex items-center justify-center text-2xl font-bold bg-amber-100/80 border-amber-200 text-amber-700">↑</button>
+      </div>
+    </div>
+
+    <!-- 開始畫面 -->
+    <div id="start-overlay" class="absolute inset-0 z-30 flex items-center justify-center p-4 bg-white/15 backdrop-blur-[2px]">
+      <div class="glass-pill rounded-[2rem] max-w-sm w-full p-7 text-center">
+        <div class="text-5xl mb-2">⭐</div>
+        <h1 class="text-3xl font-bold text-slate-700 tracking-wide mb-1">彈跳星星</h1>
+        <p class="text-sm font-medium text-slate-500 mb-5">踩著雲朵，一路跳向宇宙吧</p>
+
+        <div class="bg-white/60 rounded-2xl p-3.5 mb-5 text-xs font-bold text-slate-600 grid grid-cols-2 gap-2.5 text-left">
+          <div class="flex items-center gap-2"><span class="px-2 py-0.5 rounded bg-amber-100 text-amber-700">↑</span><span>手動起跳</span></div>
+          <div class="flex items-center gap-2"><span class="px-2 py-0.5 rounded bg-sky-100 text-sky-700">← →</span><span>移動與距離</span></div>
+          <div class="flex items-center gap-2"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700">↓</span><span>快速下落</span></div>
+          <div class="flex items-center gap-2"><span class="px-2 py-0.5 rounded bg-rose-100 text-rose-700">彩虹雲</span><span>強力衝刺</span></div>
+        </div>
+
+        <button id="btn-start" class="btn-primary w-full py-3.5 rounded-2xl text-lg font-bold text-amber-950 tracking-wider">
+          開始冒險
+        </button>
+      </div>
+    </div>
+
+    <!-- 結算畫面 -->
+    <div id="gameover-overlay" class="hidden absolute inset-0 z-30 flex items-center justify-center p-4 bg-slate-900/20 backdrop-blur-[3px]">
+      <div class="glass-pill rounded-[2rem] max-w-xs w-full p-7 text-center">
+        <div class="text-4xl mb-2">☁️</div>
+        <h2 class="text-2xl font-bold text-slate-700 mb-1">掉下來啦！</h2>
+        <p id="gameover-zone" class="text-xs font-bold text-slate-500 mb-4">到達：童年草地</p>
+
+        <div class="grid grid-cols-2 gap-3 mb-5">
+          <div class="bg-white/70 rounded-2xl py-3">
+            <div class="text-[11px] font-bold text-slate-400">本次高度</div>
+            <div id="final-height" class="text-2xl font-bold text-amber-600">0m</div>
+          </div>
+          <div class="bg-white/70 rounded-2xl py-3">
+            <div class="text-[11px] font-bold text-slate-400">收集星星</div>
+            <div id="final-stars" class="text-2xl font-bold text-sky-600">0</div>
+          </div>
+        </div>
+
+        <button id="btn-restart" class="btn-primary w-full py-3.5 rounded-2xl text-lg font-bold text-amber-950 tracking-wider">
+          再跳一次
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 工具函式與全域狀態
+    // =========================================================================
+    const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const lerpColor = (c1, c2, t) => {
+      const r1 = (c1 >> 16) & 255, g1 = (c1 >> 8) & 255, b1 = c1 & 255;
+      const r2 = (c2 >> 16) & 255, g2 = (c2 >> 8) & 255, b2 = c2 & 255;
+      const r = Math.round(lerp(r1, r2, t));
+      const g = Math.round(lerp(g1, g2, t));
+      const b = Math.round(lerp(b1, b2, t));
+      return (r << 16) | (g << 8) | b;
+    };
+
+    const GAME_STATE = {
+      isPlaying: false,
+      maxHeight: 0,
+      bestHeight: Number(localStorage.getItem('bouncing_star_best') || 0),
+      stars: 0,
+      speedScale: 1.0,
+      muted: false,
+    };
+
+    // 五段漸變水彩天空色盤：草地 -> 藍天 -> 夕陽 -> 暮光 -> 宇宙
+    const SKY_ZONES = [
+      { height: 0,    name: '童年草地', top: 0xbbe8f8, bottom: 0xeef9e6 },
+      { height: 350,  name: '晴朗藍天', top: 0x6ec3f4, bottom: 0xd8f1fc },
+      { height: 850,  name: '夕陽晚霞', top: 0x8e72b5, bottom: 0xffcfa3 },
+      { height: 1450, name: '暮光平流層', top: 0x2c3468, bottom: 0x6e5f9e },
+      { height: 2200, name: '浩瀚宇宙', top: 0x0f1229, bottom: 0x262d57 },
+    ];
+
+    function getSkyColors(h) {
+      for (let i = 0; i < SKY_ZONES.length - 1; i++) {
+        const a = SKY_ZONES[i], b = SKY_ZONES[i + 1];
+        if (h >= a.height && h <= b.height) {
+          const t = (h - a.height) / (b.height - a.height);
+          return {
+            name: t < 0.5 ? a.name : b.name,
+            top: lerpColor(a.top, b.top, t),
+            bottom: lerpColor(a.bottom, b.bottom, t),
+            spaceAlpha: clamp((h - 1100) / 900, 0, 1),
+          };
+        }
+      }
+      const last = SKY_ZONES[SKY_ZONES.length - 1];
+      return { name: last.name, top: last.top, bottom: last.bottom, spaceAlpha: 1 };
+    }
+
+    // =========================================================================
+    // 100% 穩定的 window 層級鍵盤輸入監聽
+    // =========================================================================
+    const KeyboardInput = {
+      left: false,
+      right: false,
+      up: false,
+      down: false,
+      jumpJustPressed: false,
+    };
+
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', ' '].includes(e.key) ||
+          ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+        e.preventDefault();
+      }
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') KeyboardInput.left = true;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') KeyboardInput.right = true;
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') KeyboardInput.down = true;
+      if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') {
+        if (!KeyboardInput.up) KeyboardInput.jumpJustPressed = true;
+        KeyboardInput.up = true;
+      }
+    }, { passive: false });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') KeyboardInput.left = false;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') KeyboardInput.right = false;
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') KeyboardInput.down = false;
+      if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') KeyboardInput.up = false;
+    });
+
+    window.addEventListener('blur', () => {
+      KeyboardInput.left = KeyboardInput.right = KeyboardInput.up = KeyboardInput.down = false;
+    });
+
+    // =========================================================================
+    // Web Audio API 八音盒音效合成
+    // =========================================================================
+    class MusicBoxAudio {
+      constructor() {
+        this.ctx = null;
+      }
+      unlock() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+      }
+      playTone(freq, duration = 0.22, type = 'sine', volume = 0.08, slideTo = null) {
+        if (GAME_STATE.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(volume, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.02);
+      }
+      playJump() { this.playTone(392, 0.16, 'triangle', 0.075, 587); }
+      playRainbow() {
+        [523, 659, 784, 1046].forEach((f, i) => {
+          setTimeout(() => this.playTone(f, 0.28, 'sine', 0.075), i * 55);
+        });
+      }
+      playStar() { this.playTone(880, 0.2, 'sine', 0.065, 1318); }
+      playLand() { this.playTone(190, 0.08, 'sine', 0.04, 130); }
+      playGameOver() {
+        [440, 392, 330, 262].forEach((f, i) => {
+          setTimeout(() => this.playTone(f, 0.28, 'triangle', 0.065), i * 110);
+        });
+      }
+    }
+    const audio = new MusicBoxAudio();
+
+    // =========================================================================
+    // PixiJS 特效層（星塵拖尾、跳躍水花、彩虹爆發、閃爍星空）
+    // =========================================================================
+    class PixiFXLayer {
+      constructor(container) {
+        this.app = new PIXI.Application({
+          resizeTo: container,
+          backgroundAlpha: 0,
+          antialias: true,
+          autoDensity: true,
+          resolution: Math.min(window.devicePixelRatio || 1, 2),
+        });
+        container.appendChild(this.app.view);
+
+        this.particles = [];
+        this.bgStars = [];
+        this.bgStarContainer = new PIXI.Container();
+        this.fxContainer = new PIXI.Container();
+        this.app.stage.addChild(this.bgStarContainer);
+        this.app.stage.addChild(this.fxContainer);
+
+        this.createStarfield();
+        this.app.ticker.add((delta) => this.update(delta));
+      }
+
+      createStarfield() {
+        const w = this.app.screen.width;
+        const h = this.app.screen.height;
+        for (let i = 0; i < 65; i++) {
+          const g = new PIXI.Graphics();
+          const r = 1.2 + Math.random() * 2.4;
+          g.beginFill(0xfff9db, 0.9);
+          g.drawCircle(0, 0, r);
+          g.endFill();
+          g.x = Math.random() * w;
+          g.y = Math.random() * h;
+          g.phase = Math.random() * Math.PI * 2;
+          g.speed = 0.02 + Math.random() * 0.03;
+          g.alpha = 0;
+          this.bgStarContainer.addChild(g);
+          this.bgStars.push(g);
+        }
+      }
+
+      setSpaceAlpha(a) {
+        for (const s of this.bgStars) {
+          s.phase += s.speed;
+          const twinkle = 0.45 + 0.55 * Math.sin(s.phase);
+          s.alpha = a * twinkle;
+        }
+      }
+
+      spawnBurst(x, y, color = 0xffe066, count = 10, speed = 3.5) {
+        for (let i = 0; i < count; i++) {
+          const g = new PIXI.Graphics();
+          const size = 2.5 + Math.random() * 4;
+          g.beginFill(color, 0.9);
+          g.drawCircle(0, 0, size);
+          g.endFill();
+          g.x = x;
+          g.y = y;
+          const angle = Math.random() * Math.PI * 2;
+          const spd = (0.4 + Math.random() * 0.9) * speed;
+          this.fxContainer.addChild(g);
+          this.particles.push({
+            gfx: g,
+            vx: Math.cos(angle) * spd,
+            vy: Math.sin(angle) * spd - 0.6,
+            life: 1,
+            decay: 0.025 + Math.random() * 0.025,
+            scale: 1,
+          });
+        }
+      }
+
+      spawnTrail(x, y, color = 0xfff3bf) {
+        const g = new PIXI.Graphics();
+        g.beginFill(color, 0.72);
+        g.drawCircle(0, 0, 2 + Math.random() * 2.5);
+        g.endFill();
+        g.x = x + (Math.random() - 0.5) * 14;
+        g.y = y + (Math.random() - 0.5) * 8;
+        this.fxContainer.addChild(g);
+        this.particles.push({
+          gfx: g,
+          vx: (Math.random() - 0.5) * 0.6,
+          vy: 0.4 + Math.random() * 0.6,
+          life: 1,
+          decay: 0.04,
+          scale: 1,
+        });
+      }
+
+      update(delta) {
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+          const p = this.particles[i];
+          p.gfx.x += p.vx * delta;
+          p.gfx.y += p.vy * delta;
+          p.life -= p.decay * delta;
+          p.gfx.alpha = Math.max(0, p.life);
+          p.scale = Math.max(0.1, p.life);
+          p.gfx.scale.set(p.scale);
+          if (p.life <= 0) {
+            this.fxContainer.removeChild(p.gfx);
+            p.gfx.destroy();
+            this.particles.splice(i, 1);
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // Phaser 3 主遊戲場景
+    // =========================================================================
+    class MainScene extends Phaser.Scene {
+      constructor() {
+        super('MainScene');
+      }
+
+      create() {
+        this.width = this.scale.width;
+        this.height = this.scale.height;
+        this.baseScale = 0.72;
+        this.touchInput = { left: false, right: false, up: false, down: false };
+
+        this.skyGfx = this.add.graphics().setScrollFactor(0).setDepth(-10);
+        this.generateTextures();
+
+        // 地面草地
+        this.startY = this.height - 135;
+        this.groundY = this.height - 70;
+        this.groundGfx = this.add.graphics().setDepth(0);
+        this.drawGround();
+
+        this.clouds = this.physics.add.group({ allowGravity: false, immovable: true });
+        this.miniStars = this.physics.add.group({ allowGravity: false, immovable: true });
+
+        // 建立主角小星星
+        this.player = this.physics.add.sprite(this.width / 2, this.startY, 'player_star');
+        this.player.setScale(this.baseScale);
+        this.player.setDepth(5);
+        this.player.body.setSize(42, 42);
+        this.player.body.setOffset(19, 19);
+        this.player.body.setMaxVelocity(560, 920);
+
+        // 物理與手感參數
+        this.isGrounded = false;
+        this.coyoteTimer = 0;
+        this.jumpBufferTimer = 0;
+        this.wasAirborne = false;
+        this.highestCameraY = 0;
+        this.topCloudY = this.startY - 60;
+
+        // 柔和彈簧阻尼（不抖動）
+        this.jellyScaleX = 1;
+        this.jellyScaleY = 1;
+        this.jellyVelX = 0;
+        this.jellyVelY = 0;
+
+        this.resetWorld();
+        this.bindVirtualButtons();
+        this.scale.on('resize', (gameSize) => {
+          this.width = gameSize.width;
+          this.height = gameSize.height;
+          this.updateSky(GAME_STATE.maxHeight);
+        });
+      }
+
+      generateTextures() {
+        // 1. 主角：圓角胖嘟嘟小星星
+        const pCanvas = this.textures.createCanvas('player_star', 80, 80);
+        const pg = pCanvas.getContext();
+        pg.save();
+        pg.translate(40, 40);
+        const points = [];
+        for (let i = 0; i < 10; i++) {
+          const r = i % 2 === 0 ? 31 : 17.5;
+          const a = (i * Math.PI) / 5 - Math.PI / 2;
+          points.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+        }
+        pg.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const prev = points[(i + 9) % 10];
+          const curr = points[i];
+          const next = points[(i + 1) % 10];
+          const p1x = lerp(curr.x, prev.x, 0.34);
+          const p1y = lerp(curr.y, prev.y, 0.34);
+          const p2x = lerp(curr.x, next.x, 0.34);
+          const p2y = lerp(curr.y, next.y, 0.34);
+          if (i === 0) pg.moveTo(p1x, p1y);
+          else pg.lineTo(p1x, p1y);
+          pg.quadraticCurveTo(curr.x, curr.y, p2x, p2y);
+        }
+        pg.closePath();
+        const starGrad = pg.createRadialGradient(-6, -8, 4, 0, 0, 34);
+        starGrad.addColorStop(0, '#fff4a3');
+        starGrad.addColorStop(0.65, '#ffd452');
+        starGrad.addColorStop(1, '#ffb340');
+        pg.fillStyle = starGrad;
+        pg.fill();
+        pg.lineWidth = 3;
+        pg.lineJoin = 'round';
+        pg.strokeStyle = 'rgba(218, 138, 36, 0.72)';
+        pg.stroke();
+        // 可愛表情：圓眼睛與紅潤腮紅
+        pg.fillStyle = 'rgba(255, 138, 128, 0.52)';
+        pg.beginPath();
+        pg.ellipse(-10, 4, 4.5, 2.8, 0, 0, Math.PI * 2);
+        pg.ellipse(10, 4, 4.5, 2.8, 0, 0, Math.PI * 2);
+        pg.fill();
+        pg.fillStyle = '#4f3a2a';
+        pg.beginPath();
+        pg.arc(-6, -1, 2.7, 0, Math.PI * 2);
+        pg.arc(6, -1, 2.7, 0, Math.PI * 2);
+        pg.fill();
+        pg.strokeStyle = '#4f3a2a';
+        pg.lineWidth = 2;
+        pg.lineCap = 'round';
+        pg.beginPath();
+        pg.arc(0, 2, 4.5, 0.2 * Math.PI, 0.8 * Math.PI);
+        pg.stroke();
+        pg.restore();
+        pCanvas.refresh();
+
+        // 2. 手繪水彩雲朵（一般、移動、脆弱、彩虹）— 一體成形無內部分割線
+        const makeCloud = (key, fill, stroke, highlight, shadow, isRainbow = false) => {
+          const c = this.textures.createCanvas(key, 128, 52);
+          const g = c.getContext();
+          g.save();
+
+          const traceCloudPath = () => {
+            g.beginPath();
+            g.moveTo(26, 39);
+            // 底部平緩弧線
+            g.quadraticCurveTo(64, 43, 102, 39);
+            // 右側圓弧
+            g.bezierCurveTo(116, 39, 118, 22, 103, 21);
+            // 右上雲峰
+            g.bezierCurveTo(100, 10, 82, 8, 76, 15);
+            // 中央主雲峰
+            g.bezierCurveTo(70, 3, 46, 4, 42, 16);
+            // 左上雲峰
+            g.bezierCurveTo(30, 12, 16, 20, 18, 30);
+            // 左側收尾
+            g.bezierCurveTo(14, 36, 18, 39, 26, 39);
+            g.closePath();
+          };
+
+          // 先填滿主體顏色
+          traceCloudPath();
+          if (isRainbow) {
+            const rg = g.createLinearGradient(16, 10, 112, 40);
+            rg.addColorStop(0, '#ffadad');
+            rg.addColorStop(0.25, '#ffd6a5');
+            rg.addColorStop(0.5, '#fdffb6');
+            rg.addColorStop(0.75, '#caffbf');
+            rg.addColorStop(1, '#a0c4ff');
+            g.fillStyle = rg;
+          } else {
+            g.fillStyle = fill;
+          }
+          g.fill();
+
+          // 使用裁切繪製內部柔和陰影與頂部高光（不會有分割線）
+          g.save();
+          traceCloudPath();
+          g.clip();
+          if (shadow) {
+            g.fillStyle = shadow;
+            g.beginPath();
+            g.ellipse(64, 44, 58, 12, 0, 0, Math.PI * 2);
+            g.fill();
+          }
+          if (highlight) {
+            g.fillStyle = highlight;
+            g.beginPath();
+            g.ellipse(58, 13, 30, 8, -0.05, 0, Math.PI * 2);
+            g.fill();
+          }
+          g.restore();
+
+          // 最後統一描上柔和外框線
+          traceCloudPath();
+          g.lineWidth = 2.6;
+          g.lineJoin = 'round';
+          g.lineCap = 'round';
+          g.strokeStyle = stroke;
+          g.stroke();
+
+          g.restore();
+          c.refresh();
+        };
+        makeCloud(
+          'cloud_normal',
+          'rgba(255,255,255,0.96)',
+          'rgba(176,200,222,0.88)',
+          'rgba(255,255,255,0.95)',
+          'rgba(218,232,245,0.55)'
+        );
+        makeCloud(
+          'cloud_moving',
+          'rgba(226,244,255,0.96)',
+          'rgba(122,178,224,0.9)',
+          'rgba(255,255,255,0.8)',
+          'rgba(165,208,240,0.55)'
+        );
+        makeCloud(
+          'cloud_fragile',
+          'rgba(255,244,235,0.94)',
+          'rgba(212,172,148,0.88)',
+          'rgba(255,252,248,0.85)',
+          'rgba(235,205,186,0.55)'
+        );
+        makeCloud(
+          'cloud_rainbow',
+          '',
+          'rgba(255,255,255,0.96)',
+          'rgba(255,255,255,0.45)',
+          'rgba(255,255,255,0.2)',
+          true
+        );
+
+        // 3. 收集用的小星星
+        const mCanvas = this.textures.createCanvas('mini_star', 30, 30);
+        const mg = mCanvas.getContext();
+        mg.translate(15, 15);
+        mg.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const r = i % 2 === 0 ? 11 : 5;
+          const a = (i * Math.PI) / 5 - Math.PI / 2;
+          if (i === 0) mg.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          else mg.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        mg.closePath();
+        mg.fillStyle = '#ffe066';
+        mg.fill();
+        mg.lineWidth = 2;
+        mg.strokeStyle = '#f59f00';
+        mg.stroke();
+        mCanvas.refresh();
+      }
+
+      drawGround() {
+        this.groundGfx.clear();
+        this.groundGfx.fillStyle(0x9bd68f, 1);
+        this.groundGfx.fillRect(-100, this.groundY, this.width + 200, 180);
+        this.groundGfx.fillStyle(0xb6e4a8, 0.9);
+        for (let x = -40; x < this.width + 80; x += 90) {
+          this.groundGfx.fillEllipse(x, this.groundY + 4, 140, 54);
+        }
+      }
+
+      resetWorld() {
+        this.clouds.clear(true, true);
+        this.miniStars.clear(true, true);
+
+        GAME_STATE.maxHeight = 0;
+        GAME_STATE.stars = 0;
+        GAME_STATE.speedScale = 1.0;
+
+        this.startY = this.height - 135;
+        this.groundY = this.height - 70;
+        this.drawGround();
+
+        this.player.setPosition(this.width / 2, this.startY);
+        this.player.setVelocity(0, 0);
+        this.player.setScale(this.baseScale);
+        this.player.setRotation(0);
+
+        this.highestCameraY = 0;
+        this.topCloudY = this.startY + 26;
+        this.lastCloudX = this.width / 2;
+        this.isGrounded = true;
+        this.coyoteTimer = 0;
+        this.jumpBufferTimer = 0;
+        this.wasAirborne = false;
+        this.jellyScaleX = 1;
+        this.jellyScaleY = 1;
+        this.jellyVelX = 0;
+        this.jellyVelY = 0;
+
+        this.cameras.main.scrollY = 0;
+
+        // 建立起點雲朵
+        this.spawnCloud(this.width / 2, this.startY + 26, 'normal');
+
+        // 預先生成上方雲朵
+        while (this.topCloudY > -this.height * 1.5) {
+          this.generateNextCloudRow();
+        }
+        this.updateSky(0);
+      }
+
+      spawnCloud(x, y, type = 'normal') {
+        const key = `cloud_${type}`;
+        const cloud = this.clouds.create(x, y, key);
+        cloud.cloudType = type;
+        cloud.baseY = y;
+        cloud.body.setSize(94, 18);
+        cloud.body.setOffset(15, 10);
+        cloud.body.checkCollision.down = false;
+        cloud.body.checkCollision.left = false;
+        cloud.body.checkCollision.right = false;
+        cloud.moveDir = Math.random() < 0.5 ? -1 : 1;
+        cloud.moveSpeed = type === 'moving' ? (65 + Math.random() * 55) * GAME_STATE.speedScale : 0;
+        cloud.used = false;
+        cloud.setDepth(2);
+        return cloud;
+      }
+
+      generateNextCloudRow() {
+        const h = GAME_STATE.maxHeight;
+        // 稍微拉遠垂直間距，增加跳躍節奏感但仍保持在可達範圍內
+        const gapMin = clamp(72 + h / 250, 72, 95);
+        const gapMax = clamp(102 + h / 190, 102, 132);
+        this.topCloudY -= gapMin + Math.random() * (gapMax - gapMin);
+
+        // 略微放寬新雲朵與上一朵雲的水平距離
+        const maxHorizontalStep = Math.min(275, this.width * 0.44);
+        const minX = Math.max(64, this.lastCloudX - maxHorizontalStep);
+        const maxX = Math.min(this.width - 64, this.lastCloudX + maxHorizontalStep);
+        const x = minX + Math.random() * Math.max(10, maxX - minX);
+        this.lastCloudX = x;
+
+        const r = Math.random();
+        let type = 'normal';
+        if (r < 0.08 && h > 50) type = 'rainbow';
+        else if (r < 0.24 && h > 100) type = 'moving';
+        else if (r < 0.36 && h > 200) type = 'fragile';
+
+        this.spawnCloud(x, this.topCloudY, type);
+
+        // 機率生成收集用的小星星
+        if (Math.random() < 0.28) {
+          const star = this.miniStars.create(x + (Math.random() - 0.5) * 40, this.topCloudY - 40, 'mini_star');
+          star.setDepth(3);
+          star.baseY = star.y;
+          star.phase = Math.random() * Math.PI * 2;
+        }
+      }
+
+      performJump(kind = 'normal') {
+        const baseJump = kind === 'rainbow' ? -1080 : -790;
+        this.player.setVelocityY(baseJump * (0.97 + (GAME_STATE.speedScale - 1) * 0.14));
+        this.isGrounded = false;
+        this.coyoteTimer = 0;
+        this.jumpBufferTimer = 0;
+        this.wasAirborne = true;
+
+        // 起跳柔和拉長（高阻尼，不抖動）
+        this.jellyScaleX = 0.88;
+        this.jellyScaleY = 1.16;
+
+        const screenX = this.player.x;
+        const screenY = this.player.y - this.cameras.main.scrollY;
+        if (kind === 'rainbow') {
+          audio.playRainbow();
+          if (window.pixiFX) {
+            window.pixiFX.spawnBurst(screenX, screenY + 12, 0xffd6a5, 18, 5.2);
+            window.pixiFX.spawnBurst(screenX, screenY + 12, 0xa0c4ff, 14, 4.5);
+          }
+        } else {
+          audio.playJump();
+          if (window.pixiFX) {
+            window.pixiFX.spawnBurst(screenX, screenY + 18, 0xfff3bf, 7, 2.8);
+          }
+        }
+      }
+
+      bindVirtualButtons() {
+        const bind = (id, key, isJump = false) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          const down = (e) => {
+            e.preventDefault();
+            audio.unlock();
+            this.touchInput[key] = true;
+            el.classList.add('active');
+            if (isJump) KeyboardInput.jumpJustPressed = true;
+          };
+          const up = (e) => {
+            e.preventDefault();
+            this.touchInput[key] = false;
+            el.classList.remove('active');
+          };
+          el.addEventListener('pointerdown', down);
+          el.addEventListener('pointerup', up);
+          el.addEventListener('pointerleave', up);
+          el.addEventListener('pointercancel', up);
+        };
+        bind('btn-left', 'left');
+        bind('btn-right', 'right');
+        bind('btn-down', 'down');
+        bind('btn-up', 'up', true);
+      }
+
+      updateSky(heightMeters) {
+        const sky = getSkyColors(heightMeters);
+        this.skyGfx.clear();
+        this.skyGfx.fillGradientStyle(sky.top, sky.top, sky.bottom, sky.bottom, 1);
+        this.skyGfx.fillRect(0, 0, this.width, this.height);
+        if (window.pixiFX) pixiFX.setSpaceAlpha(sky.spaceAlpha);
+        const zoneEl = document.getElementById('hud-zone');
+        if (zoneEl) zoneEl.textContent = sky.name;
+      }
+
+      triggerGameOver() {
+        if (!GAME_STATE.isPlaying) return;
+        GAME_STATE.isPlaying = false;
+        audio.playGameOver();
+
+        if (GAME_STATE.maxHeight > GAME_STATE.bestHeight) {
+          GAME_STATE.bestHeight = GAME_STATE.maxHeight;
+          localStorage.setItem('bouncing_star_best', String(GAME_STATE.bestHeight));
+        }
+
+        document.getElementById('final-height').textContent = `${GAME_STATE.maxHeight}m`;
+        document.getElementById('final-stars').textContent = `${GAME_STATE.stars}`;
+        document.getElementById('gameover-zone').textContent = `到達：${getSkyColors(GAME_STATE.maxHeight).name}`;
+        document.getElementById('hud-best').textContent = `${GAME_STATE.bestHeight}m`;
+        document.getElementById('gameover-overlay').classList.remove('hidden');
+      }
+
+      update(time, rawDelta) {
+        const dt = Math.min(rawDelta / 1000, 0.05);
+        if (!GAME_STATE.isPlaying) {
+          KeyboardInput.jumpJustPressed = false;
+          return;
+        }
+
+        // 1. 跳躍緩衝與土狼時間
+        if (KeyboardInput.jumpJustPressed) {
+          this.jumpBufferTimer = 0.12;
+          KeyboardInput.jumpJustPressed = false;
+        } else {
+          this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
+        }
+
+        if (this.isGrounded) this.coyoteTimer = 0.12;
+        else this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+
+        if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
+          this.performJump('normal');
+        }
+
+        // 2. 水平移動
+        const leftHeld = KeyboardInput.left || this.touchInput.left;
+        const rightHeld = KeyboardInput.right || this.touchInput.right;
+        const moveSpeed = 470 * (0.96 + (GAME_STATE.speedScale - 1) * 0.32);
+        let vx = this.player.body.velocity.x;
+        const targetVx = (rightHeld ? 1 : 0) * moveSpeed - (leftHeld ? 1 : 0) * moveSpeed;
+        const accel = this.isGrounded ? 18 : 13;
+        vx = lerp(vx, targetVx, Math.min(1, accel * dt));
+        this.player.setVelocityX(vx);
+
+        // 左右穿越畫面邊緣
+        if (this.player.x < -20) this.player.x = this.width + 20;
+        else if (this.player.x > this.width + 20) this.player.x = -20;
+
+        // 3. 下鍵快速下落
+        const downHeld = KeyboardInput.down || this.touchInput.down;
+        if (downHeld && !this.isGrounded && this.player.body.velocity.y > -120) {
+          this.player.setVelocityY(this.player.body.velocity.y + 1200 * dt);
+        }
+
+        // 4. 地面與雲朵碰撞判定（僅在下落時踩住）
+        this.isGrounded = false;
+        const pBottom = this.player.y + 18;
+        if (GAME_STATE.maxHeight < 20 && this.player.body.velocity.y >= 0 && pBottom >= this.groundY) {
+          this.player.y = this.groundY - 18;
+          this.player.setVelocityY(0);
+          if (this.wasAirborne) {
+            this.wasAirborne = false;
+            this.jellyScaleX = 1.14;
+            this.jellyScaleY = 0.88;
+            audio.playLand();
+          }
+          this.isGrounded = true;
+        }
+
+        if (this.player.body.velocity.y >= 0) {
+          this.clouds.children.iterate((cloud) => {
+            if (!cloud || !cloud.active) return;
+            const dx = Math.abs(this.player.x - cloud.x);
+            const dy = pBottom - (cloud.y - 10);
+            if (dx < 52 && dy >= -6 && dy <= 22) {
+              if (cloud.cloudType === 'rainbow') {
+                this.performJump('rainbow');
+                return;
+              }
+              this.player.y = cloud.y - 28;
+              this.player.setVelocityY(0);
+              if (this.wasAirborne) {
+                this.wasAirborne = false;
+                this.jellyScaleX = 1.14;
+                this.jellyScaleY = 0.88;
+                audio.playLand();
+                this.tweens.add({
+                  targets: cloud,
+                  y: cloud.baseY + 8,
+                  duration: 90,
+                  yoyo: true,
+                  ease: 'Sine.easeOut',
+                });
+              }
+              this.isGrounded = true;
+              if (cloud.cloudType === 'fragile' && !cloud.used) {
+                cloud.used = true;
+                this.tweens.add({
+                  targets: cloud,
+                  alpha: 0,
+                  y: cloud.y + 18,
+                  duration: 280,
+                  onComplete: () => cloud.destroy(),
+                });
+              }
+            }
+          });
+        }
+
+        // 5. 移動雲朵更新
+        this.clouds.children.iterate((cloud) => {
+          if (!cloud || !cloud.active || cloud.cloudType !== 'moving') return;
+          cloud.x += cloud.moveDir * cloud.moveSpeed * dt;
+          if (cloud.x < 68) { cloud.x = 68; cloud.moveDir = 1; }
+          if (cloud.x > this.width - 68) { cloud.x = this.width - 68; cloud.moveDir = -1; }
+        });
+
+        // 6. 柔和彈簧阻尼回復（不抖動）
+        const k = 220, damping = 19;
+        this.jellyVelX += ((1 - this.jellyScaleX) * k - this.jellyVelX * damping) * dt;
+        this.jellyVelY += ((1 - this.jellyScaleY) * k - this.jellyVelY * damping) * dt;
+        this.jellyScaleX += this.jellyVelX * dt;
+        this.jellyScaleY += this.jellyVelY * dt;
+        this.player.setScale(this.baseScale * this.jellyScaleX, this.baseScale * this.jellyScaleY);
+        this.player.setRotation(clamp(vx * 0.00045, -0.22, 0.22));
+
+        // 7. 收集小星星
+        this.miniStars.children.iterate((star) => {
+          if (!star || !star.active) return;
+          star.phase += dt * 3;
+          star.y = star.baseY + Math.sin(star.phase) * 5;
+          if (Phaser.Math.Distance.Between(this.player.x, this.player.y, star.x, star.y) < 36) {
+            GAME_STATE.stars += 1;
+            audio.playStar();
+            if (window.pixiFX) {
+              pixiFX.spawnBurst(star.x, star.y - this.cameras.main.scrollY, 0xffe066, 9, 3.2);
+            }
+            document.getElementById('hud-stars').textContent = String(GAME_STATE.stars);
+            star.destroy();
+          }
+        });
+
+        // 8. 星塵拖尾
+        if (window.pixiFX && Math.abs(this.player.body.velocity.y) > 120 && Math.random() < 0.45) {
+          pixiFX.spawnTrail(this.player.x, this.player.y - this.cameras.main.scrollY + 12);
+        }
+
+        // 9. 相機追蹤與自動上捲
+        const targetCamY = this.player.y - this.height * 0.48;
+        if (targetCamY < this.highestCameraY) {
+          this.highestCameraY = lerp(this.highestCameraY, targetCamY, Math.min(1, 8 * dt));
+        }
+        if (GAME_STATE.maxHeight > 20) {
+          const autoScrollSpeed = clamp(34 + GAME_STATE.maxHeight * 0.035, 34, 110);
+          this.highestCameraY -= autoScrollSpeed * dt;
+        }
+        this.cameras.main.scrollY = this.highestCameraY;
+
+        // 10. 更新高度與難度曲線
+        const currentH = Math.max(0, Math.floor((this.startY - this.player.y) / 10));
+        if (currentH > GAME_STATE.maxHeight) {
+          GAME_STATE.maxHeight = currentH;
+          GAME_STATE.speedScale = clamp(1 + currentH / 1600, 1, 1.55);
+          document.getElementById('hud-height').textContent = `${GAME_STATE.maxHeight}m`;
+          this.updateSky(GAME_STATE.maxHeight);
+        }
+
+        // 11. 動態生成上方雲朵與清理底部物件
+        while (this.topCloudY > this.cameras.main.scrollY - this.height * 0.8) {
+          this.generateNextCloudRow();
+        }
+        const cullY = this.cameras.main.scrollY + this.height + 120;
+        this.clouds.children.each((c) => { if (c && c.y > cullY) c.destroy(); });
+        this.miniStars.children.each((s) => { if (s && s.y > cullY) s.destroy(); });
+
+        // 12. 掉落判定
+        if (this.player.y > this.cameras.main.scrollY + this.height + 60) {
+          this.triggerGameOver();
+        }
+      }
+    }
+
+    // =========================================================================
+    // 啟動 PixiJS + Phaser 3 與 UI 按鈕綁定
+    // =========================================================================
+    const pixiFX = new PixiFXLayer(document.getElementById('pixi-layer'));
+    window.pixiFX = pixiFX;
+
+    const phaserGame = new Phaser.Game({
+      type: Phaser.AUTO,
+      parent: 'phaser-layer',
+      width: window.innerWidth,
+      height: window.innerHeight,
+      transparent: true,
+      physics: {
+        default: 'arcade',
+        arcade: {
+          gravity: { y: 1280 },
+          debug: false,
+        },
+      },
+      scale: {
+        mode: Phaser.Scale.RESIZE,
+        autoCenter: Phaser.Scale.CENTER_BOTH,
+      },
+      scene: [MainScene],
+    });
+
+    document.getElementById('hud-best').textContent = `${GAME_STATE.bestHeight}m`;
+
+    const startGame = () => {
+      audio.unlock();
+      window.focus();
+      document.getElementById('start-overlay').classList.add('hidden');
+      document.getElementById('gameover-overlay').classList.add('hidden');
+      document.getElementById('hud-height').textContent = '0m';
+      document.getElementById('hud-stars').textContent = '0';
+      const scene = phaserGame.scene.getScene('MainScene');
+      if (scene) scene.resetWorld();
+      GAME_STATE.isPlaying = true;
+    };
+
+    document.getElementById('btn-start').addEventListener('click', startGame);
+    document.getElementById('btn-restart').addEventListener('click', startGame);
+    document.getElementById('btn-mute').addEventListener('click', (e) => {
+      GAME_STATE.muted = !GAME_STATE.muted;
+      e.currentTarget.textContent = GAME_STATE.muted ? '🔇' : '🔊';
+    });
+  </script>
+</body>
+</html>
